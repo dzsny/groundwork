@@ -4,7 +4,33 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] — Unreleased
+## [0.2.1] — 2026-12-08
+
+### Fixed
+
+- `commit-lint` no longer mistakes names like `UTF-8`, `SHA-256` or `ISO-8601` for ticket ids.
+  Only the project's `tracks`, its `tracker.project_key` and the built-in Groundwork prefixes
+  count. Set `project_key` if your tracker uses its own prefix.
+- `commit-lint` reads the first `-m` as the subject instead of the last, so a commit with a body
+  paragraph is no longer blocked.
+- `commit-lint` now checks multi-line and heredoc messages, the form Claude Code writes by
+  default. They used to pass unchecked.
+- `commit-lint` accepts any scope in parentheses, such as `feat(api,ui): …`, and honors
+  `policy.commit_scopes`, which was documented but ignored.
+- The docs reminder fires at most once per session, and stays quiet once a design page has been
+  edited. It also honors `paths.code` and `paths.exclude`, which were documented but ignored.
+- The docs reminder works in a project opened through a symlink.
+- Lists in `.groundwork.yaml` may be written inline or as a block.
+
+### Added
+
+- `tests/hooks.sh`, regression tests for the hooks.
+
+### Changed
+
+- Redesigned README.
+
+## [0.2.0] — 2026-10-05
 
 ### Added
 
