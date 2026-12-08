@@ -84,15 +84,18 @@ policy:
 | `paths.brd` | — | Path or URL to the BRD. Read by `functional-spec`; engineering never edits an approved one. |
 | `paths.spec` | — | Path or URL to the functional spec. One home — a URL *or* a repository path, never both. |
 | `paths.mvp` | `requirements/mvp.md` | The MVP definition. `sprint-plan` plans only the stories it lists. |
-| `paths.code` | detected | Directories the docs-in-same-PR hook watches. |
+| `paths.code` | `[]` | Directories the docs-in-same-PR hook watches. Empty means any source file. |
 | `paths.exclude` | `[]` | Directories that hook ignores. |
 | `tracks` | detected | Instantiated tracks. `sprint-ticket` refuses an unlisted track. |
 | `tracker.kind` | `none` | Which issue tracker, if any. `none` keeps everything in `SPRINT.md`. |
+| `tracker.project_key` | — | Ticket id prefix. The commit-lint hook flags it in commit subjects, along with the `tracks`. |
 | `tracker.url_template` | — | `{id}` placeholder; renders ticket links. |
 | `git.integration_branch` | `develop` | Where ticket PRs land. |
 | `git.release_branch` | `main` | What gets tagged and deployed. |
 | `policy.conventional_commits` | `warn` | `off` / `warn` / `enforce` for the commit-lint hook. |
 | `policy.docs_in_same_pr` | `warn` | `off` / `warn` / `enforce` for the design-drift hook. |
+| `policy.commit_types` | the eleven above | Types the commit-lint hook accepts. |
+| `policy.commit_scopes` | `[]` | Scopes it accepts. Empty means any scope; an unscoped subject is always fine. |
 | `policy.diff_coverage_min` | `80` | Reported by `code-review`; enforced by your CI. |
 | `policy.pr_soft_line_cap` | `500` | Soft cap flagged in Round 1. |
 

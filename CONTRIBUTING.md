@@ -44,6 +44,8 @@ agents/             subagent definitions
 hooks/              hooks.json and hooks/scripts/
 templates/          the documents the skills scaffold from
 docs/               the workflow, the retrofit ladder, the config reference
+tests/              regression tests for the hooks
+assets/             README artwork
 ```
 
 ## Working on a skill
@@ -100,6 +102,7 @@ The plugin follows its own workflow, which is the only honest way to ship it:
 
 ```bash
 claude plugin validate .
+./tests/hooks.sh
 ```
 
 Plus: every JSON file parses, every `SKILL.md` has `name` and `description` frontmatter, and

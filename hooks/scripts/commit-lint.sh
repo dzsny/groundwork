@@ -9,10 +9,13 @@
 #   warn     - allow, and explain what is wrong (default)
 #   enforce  - block (exit 2) with the reason on stderr
 #
-# Only inspects `git commit -m` / `-am`. Anything it cannot parse confidently, it lets through:
-# a false block is far more expensive than a missed lint.
+# Inspects the first -m / -am / --message of a `git commit`: quoted, multi-line, or the
+# "$(cat <<'EOF' … )" form Claude Code writes by default. Later -m flags are body paragraphs.
+# Anything it cannot parse confidently (a variable, -F, an editor), it lets through: a false
+# block is far more expensive than a missed lint.
 
 set -uo pipefail
+export LC_ALL=C
 # shellcheck source=lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh" 2>/dev/null || exit 0
 
@@ -36,39 +39,123 @@ export GW_CONFIG_FILE
 POLICY="$(gw_config 'conventional_commits' 'warn')"
 [ "$POLICY" = "off" ] && exit 0
 
-# Extract the -m subject. Handles -m "…", -m '…', and -am "…".
-SUBJECT="$(printf '%s' "$CMD" | sed -n \
-  -e 's/.*-[a-zA-Z]*m[[:space:]]*"\([^"]*\)".*/\1/p' \
-  -e "s/.*-[a-zA-Z]*m[[:space:]]*'\([^']*\)'.*/\1/p" | head -n1)"
+# Special characters live in variables: bash 3.2, the macOS default, parses them differently
+# when they are written inline inside an expansion.
+NL=$'\n'
+WS=$' \t\n'
+BLANK=$' \t'
+END=$' \t\n;&|)'
+BS='\'
+DQ='"'
+SQ="'"
+DOLLAR='$'
+TICK='`'
 
-# No quoted -m (heredoc, -F file, editor, amend without message): nothing to check.
+# Print the subject line of the first message flag in the arguments that follow `git commit`.
+# Prints nothing when there is no message, or none that can be read without running the shell.
+gw_subject() {
+  local rest="$1" msg="" line delim quoted
+  local flag='^(-[a-ln-zA-Z]*m|--message)(=|['"$WS"']*)'
+  local word='^([^]['"$WS"'"'"'"'`$;&|()\\]|[][]|"[^"]*"|'"'[^']*'"')+'
+  local heredoc='^"?\$\(cat[ ]*<<-?[ ]*(["'"'"'\\]?)([A-Za-z_][A-Za-z0-9_]*)["'"'"']?[ ]*'"$NL"
+
+  # Walk the arguments up to the first message flag.
+  while :; do
+    rest="${rest#"${rest%%[!$BLANK]*}"}"
+    case "$rest" in "$BS$NL"*) rest="${rest#??}"; continue ;; esac
+    if [[ "$rest" =~ $flag ]]; then rest="${rest:${#BASH_REMATCH[0]}}"; break; fi
+    [[ "$rest" =~ $word ]] || return 0
+    rest="${rest:${#BASH_REMATCH[0]}}"
+  done
+
+  if [[ "$rest" =~ $heredoc ]]; then
+    quoted="${BASH_REMATCH[1]}"
+    delim="${BASH_REMATCH[2]}"
+    rest="${rest:${#BASH_REMATCH[0]}}"
+    # Git drops leading blank lines, so the subject is the first line with anything on it.
+    while IFS= read -r line; do
+      line="${line#"${line%%[!$BLANK]*}"}"
+      [ "$line" = "$delim" ] && return 0
+      [ -n "$line" ] && { msg="$line"; break; }
+    done <<< "$rest"
+    # With a quoted delimiter the text is literal; otherwise $ and ` are the shell's to resolve.
+    if [ -z "$quoted" ]; then
+      case "$msg" in *"$DOLLAR"*|*"$TICK"*) return 0 ;; esac
+    fi
+    printf '%s' "$msg"
+    return 0
+  fi
+
+  case "$rest" in
+    \"*)
+      rest="${rest#\"}"
+      while [ "${rest#"$NL"}" != "$rest" ]; do rest="${rest#"$NL"}"; done
+      local dq='^([^"\\'"$NL"']|\\[^'"$NL"'])*'
+      [[ "$rest" =~ $dq ]] && msg="${BASH_REMATCH[0]}"
+      rest="${rest:${#msg}}"
+      # Expansions are only known to the shell. Escaped ones are literal text.
+      line=${msg//"$BS$DOLLAR"/}
+      line=${line//"$BS$TICK"/}
+      case "$line" in *"$DOLLAR"*|*"$TICK"*) return 0 ;; esac
+      msg=${msg//"$BS$DQ"/$DQ}
+      msg=${msg//"$BS$DOLLAR"/$DOLLAR}
+      msg=${msg//"$BS$TICK"/$TICK}
+      rest="${rest#\"}"
+      ;;
+    \'*)
+      rest="${rest#\'}"
+      while [ "${rest#"$NL"}" != "$rest" ]; do rest="${rest#"$NL"}"; done
+      while :; do
+        line="${rest%%[$SQ$NL]*}"
+        msg="$msg$line"
+        rest="${rest:${#line}}"
+        # '\'' is how a single-quoted string spells an apostrophe.
+        case "$rest" in "$SQ$BS$SQ$SQ"*) msg="$msg$SQ"; rest="${rest:4}" ;; *) break ;; esac
+      done
+      rest="${rest#\'}"
+      ;;
+    *) return 0 ;;
+  esac
+
+  # Text glued to the closing quote belongs to the same argument; the subject is then incomplete.
+  case "$rest" in ""|["$END"]*|"$BS$NL"*) printf '%s' "$msg" ;; esac
+}
+
+SUBJECT="$(gw_subject "${CMD#*git commit}")"
 [ -n "$SUBJECT" ] || exit 0
 
-# Only the first line is the subject.
-SUBJECT="${SUBJECT%%$'\n'*}"
-
-TYPES="$(gw_config 'commit_types' '')"
-if [ -n "$TYPES" ]; then
-  TYPES="$(printf '%s' "$TYPES" | tr -d '[]' | tr ',' '|' | tr -d ' ')"
-else
-  TYPES="feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert"
-fi
-
-PATTERN="^(${TYPES})(\([a-zA-Z0-9_./-]+\))?!?: .+"
+TYPES="$(gw_config_list 'commit_types' | tr '\n' '|')"
+TYPES="${TYPES%|}"
+[ -n "$TYPES" ] || TYPES="feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert"
+SCOPES="$(gw_config_list 'commit_scopes')"
 PROBLEM=""
 
-if ! printf '%s' "$SUBJECT" | grep -Eq "$PATTERN"; then
-  if printf '%s' "$SUBJECT" | grep -Eq '^[a-zA-Z]+(\([^)]*\))?!?:'; then
-    GIVEN="$(printf '%s' "$SUBJECT" | sed -E 's/^([a-zA-Z]+).*/\1/')"
-    PROBLEM="type '$GIVEN' is not one of: ${TYPES//|/, }"
-  else
-    PROBLEM="missing the 'type(scope): ' prefix"
+HEADER='^([a-zA-Z]+)(\(([^()]+)\))?!?: .'
+if [[ "$SUBJECT" =~ $HEADER ]]; then
+  GIVEN="${BASH_REMATCH[1]}"
+  SCOPE="${BASH_REMATCH[3]:-}"
+  case "|$TYPES|" in
+    *"|$GIVEN|"*) ;;
+    *) PROBLEM="type '$GIVEN' is not one of: ${TYPES//|/, }" ;;
+  esac
+  if [ -z "$PROBLEM" ] && [ -n "$SCOPES" ] && [ -n "$SCOPE" ] \
+    && ! printf '%s\n' "$SCOPES" | grep -Fxq -- "$SCOPE"; then
+    PROBLEM="scope '$SCOPE' is not one of: $(printf '%s' "$SCOPES" | tr '\n' ' ')"
+    PROBLEM="${PROBLEM% }"
   fi
+else
+  PROBLEM="missing the 'type(scope): ' prefix"
 fi
 
-# Planning ids belong in the branch name and the PR, never in the commit message.
-if [ -z "$PROBLEM" ] && printf '%s' "$SUBJECT" | grep -Eq '\b[A-Z]{2,}-[0-9]+\b'; then
-  PROBLEM="carries a ticket id — planning ids live in the branch name and the PR, not in commit messages"
+# Planning ids belong in the branch name and the PR, never in the commit message. Only prefixes
+# that are ids in this project count: UTF-8, SHA-256 and ISO-8601 have the same shape.
+if [ -z "$PROBLEM" ]; then
+  IDS="$( { printf '%s\n' CORE DATA PLAT INF TEST LIVE DRILL EVAL GL OP SEC BR US NFR
+            gw_config_list 'tracks'
+            gw_config 'tracker.project_key' ''; } | tr -cd 'A-Za-z0-9_\n' | grep . | tr '\n' '|')"
+  if printf '%s' "$SUBJECT" | grep -Eq "(^|[^A-Za-z0-9_-])(${IDS%|})-[0-9]+([^A-Za-z0-9_]|\$)"; then
+    PROBLEM="carries a ticket id — planning ids live in the branch name and the PR, not in commit messages"
+  fi
 fi
 
 # Generated-by / AI attribution.

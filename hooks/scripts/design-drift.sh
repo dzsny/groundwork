@@ -35,10 +35,16 @@ DESIGN_DIR="$(gw_config 'paths.design' 'design/')"
 DESIGN_DIR="${DESIGN_DIR%/}"
 [ -d "$ROOT/$DESIGN_DIR" ] || exit 0
 
-# Normalise to a repo-relative path.
-REL="${FILE#"$ROOT"/}"
+# Normalise to a repo-relative path. Git reports the root with symlinks resolved, while the
+# session may have been opened through one (on macOS, /var and /tmp are), so try both spellings.
+case "$FILE" in
+  "$ROOT"/*) REL="${FILE#"$ROOT"/}" ;;
+  "$CWD"/*) REL="$(git rev-parse --show-prefix 2>/dev/null)${FILE#"$CWD"/}" ;;
+  *) REL="$FILE" ;;
+esac
 
-# A design edit clears the flag: the rule has been satisfied for this stretch of work.
+# One flag per session. It is set by the reminder, and by a design edit: once a design page has
+# been touched the habit is there, and "no page under design/ in this session" would be false.
 STATE_DIR="${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}}/groundwork"
 SESSION="$(gw_field '.session_id' "$PAYLOAD")"
 [ -n "$SESSION" ] || SESSION="nosession"
@@ -47,7 +53,7 @@ mkdir -p "$STATE_DIR" 2>/dev/null || exit 0
 
 case "$REL" in
   "$DESIGN_DIR"/*)
-    rm -f "$FLAG" 2>/dev/null
+    : > "$FLAG" 2>/dev/null
     exit 0
     ;;
 esac
@@ -59,12 +65,30 @@ case "$REL" in
   *_test.*|*.test.*|*.spec.*|*_spec.*) exit 0 ;;
 esac
 
+# paths.exclude: directories the project opted out of this check.
+gw_under() { # <relative path> <newline-separated directories>
+  local dir
+  while IFS= read -r dir; do
+    dir="${dir#./}"; dir="${dir%/}"
+    [ -n "$dir" ] || continue
+    case "$1" in "$dir"/*) return 0 ;; esac
+  done <<< "$2"
+  return 1
+}
+gw_under "$REL" "$(gw_config_list 'paths.exclude')" && exit 0
+
+# paths.code: when set, only these directories are product code. Empty means any source file.
+CODE_DIRS="$(gw_config_list 'paths.code')"
+if [ -n "$CODE_DIRS" ]; then
+  gw_under "$REL" "$CODE_DIRS" || exit 0
+fi
+
 case "$REL" in
   *.py|*.js|*.jsx|*.ts|*.tsx|*.go|*.rs|*.java|*.kt|*.rb|*.php|*.cs|*.swift|*.scala|*.c|*.cc|*.cpp|*.h|*.hpp|*.ex|*.exs|*.sql|*.tf|*.proto) ;;
   *) exit 0 ;;
 esac
 
-# Already reminded in this session — stay quiet.
+# Already reminded, or a design page was already edited, in this session — stay quiet.
 [ -f "$FLAG" ] && exit 0
 : > "$FLAG" 2>/dev/null || exit 0
 

@@ -51,6 +51,42 @@ gw_config() {
   if [ -n "${value:-}" ]; then printf '%s' "$value"; else printf '%s' "$default"; fi
 }
 
+# Read a list from .groundwork.yaml, one item per line. Prints nothing when the key is absent or
+# empty. Accepts both YAML spellings: [a, b] (on one line or several) and a block of "- item".
+# Usage: gw_config_list <key | parent.key>
+gw_config_list() {
+  local key="$1" parent="" file="$GW_CONFIG_FILE"
+  [ -f "$file" ] || return 0
+  [[ "$key" == *.* ]] && parent="${key%%.*}"
+
+  awk -v parent="$parent" -v leaf="${key##*.}" '
+    function emit(s,   n, a, i, v) {
+      gsub(/\[/, "", s); gsub(/\]/, "", s)
+      n = split(s, a, ",")
+      for (i = 1; i <= n; i++) {
+        v = a[i]
+        gsub(/^[ \t"\047]+|[ \t"\047]+$/, "", v)
+        if (v != "") print v
+      }
+    }
+    { sub(/\r$/, ""); sub(/^#.*$/, ""); sub(/[ \t]#.*$/, ""); sub(/[ \t]+$/, "") }
+    $0 == "" { next }
+    mode == "inline" { emit($0); if ($0 ~ /\]/) exit; next }
+    mode == "block" {
+      if ($0 !~ /^[ \t]*-[ \t]/) exit
+      sub(/^[ \t]*-[ \t]+/, ""); emit($0); next
+    }
+    parent != "" && /^[^ \t]/ { in_parent = (index($0, parent ":") == 1); next }
+    (parent == "" || in_parent) && $1 == leaf ":" {
+      sub(/^[^:]+:[ \t]*/, "")
+      if ($0 == "") { mode = "block"; next }
+      emit($0)
+      if ($0 ~ /^\[/ && $0 !~ /\]/) { mode = "inline"; next }
+      exit
+    }
+  ' "$file" 2>/dev/null
+}
+
 # Locate .groundwork.yaml by walking up from the session cwd.
 gw_find_config() {
   local dir="${1:-$PWD}"
