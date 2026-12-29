@@ -70,7 +70,8 @@ Keep it under a screen:
    than that.
 3. **The next single step.** One. Not a backlog.
 
-Then ask whether to proceed, and on yes run that skill. If the user wants a later stage first,
+Then ask whether to proceed, and on yes run that skill (with nobody to ask, see
+[When nobody can answer](#when-nobody-can-answer)). If the user wants a later stage first,
 tell them plainly what that skips and what it will cost — *"Design without a gap-checked spec
 means the NFR thresholds will be invented in the design instead of decided in the spec"* —
 and then do what they decide. You advise on the order; you do not refuse it. The gates that
@@ -85,6 +86,24 @@ Between stages, keep nothing in a hidden state file. The state lives in the arti
 open questions in the BRD and the spec, the verdict on the gap report, the MVP flag in the story
 index. A new session — or a different person — runs `start` and lands exactly where the last
 one stopped.
+
+## When nobody can answer
+
+A run with no one to ask (the request says nobody is available, or the session cannot put a
+question to the user, as in a headless run) does not wait at "ask whether to proceed": it runs
+the next stage by itself, but only while the stage it just ran passed its check. It stops, and
+ends the session, at the first of:
+
+- **a stage whose check did not pass:** a gap-check that is not *ready for design*, an
+  `UNKNOWN` the next stage needs, an approval nobody has given. Approval never comes from the
+  agent's own word, and a failed check is never skipped to reach a later stage;
+- **stage 7.** Never build unattended: no application code, prototype or scaffold, however far
+  the request says to go. Building starts on a person's explicit word.
+
+Every question it could not ask goes where the stage's skill records it anyway (the open
+questions of the BRD or the spec, with their `Q-nn` id), never into an assumption. The final
+report lists the open questions, most blocking first: id, file, and who must answer. Whoever
+reads it can take them to the people who can, and the next `start` resumes from the answers.
 
 ## When the project already has code
 

@@ -4,6 +4,14 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] — 2026-12-29
+
+### Added
+
+- `start` with nobody to answer (a headless run): it goes on through the stages by itself
+  while each one passes its check, and stops at the first that needs a person or at the build
+  stage, which it never runs unattended. Its report lists the open questions by id.
+
 ## [0.2.1] — 2026-12-08
 
 ### Fixed
